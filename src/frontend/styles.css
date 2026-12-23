@@ -1,5 +1,5 @@
 /* ============================================
-   Multi-Agent Research Assistant — Design System
+   Multi-Agent Research Assistant – Design System
    Dark Glassmorphism Theme
    ============================================ */
 
@@ -606,7 +606,7 @@ body::before {
 
 /* --- Agent States --- */
 
-/* IDLE (default) — already styled above */
+/* IDLE (default) – already styled above */
 
 /* ACTIVE */
 .agent-node.active .agent-icon {

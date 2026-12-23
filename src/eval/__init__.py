@@ -1,1 +1,1 @@
-# src/eval — Evaluation framework for the Multi-Agent Research Assistant.
+# src/eval – Evaluation framework for the Multi-Agent Research Assistant.

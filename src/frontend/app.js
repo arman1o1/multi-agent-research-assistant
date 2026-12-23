@@ -1,5 +1,5 @@
 /**
- * Multi-Agent Research Assistant — Client Application
+ * Multi-Agent Research Assistant – Client Application
  * Handles SSE streaming, WebSocket approval, pipeline visualization, and report rendering.
  */
 
@@ -217,6 +217,7 @@
     // Disconnect immediately so no further server events are processed
     disconnectSSE();
     disconnectWebSocket();
+    hideApprovalPanel();
     state.pipelineStatus = 'error';
     stopTimer();
     updateButtonStates();
@@ -370,7 +371,9 @@
       updateButtonStates();
       dom.liveDot.classList.remove('visible');
       disconnectSSE();
-      const msg = (payload && payload.message) || 'Pipeline encountered an error.';
+      disconnectWebSocket();
+      hideApprovalPanel();
+      const msg = data.content || (payload && payload.message) || 'Pipeline encountered an error.';
       showError(msg);
       addActivityItem('system', `Error: ${msg}`, new Date().toISOString());
     }
