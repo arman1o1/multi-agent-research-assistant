@@ -200,6 +200,30 @@ class TestExport:
         assert "<strong>test</strong>" in html
         assert "Inter" in html
 
+    def test_markdown_to_html_sanitizes_xss_and_preserves_markdown(self):
+        """markdown_to_html strips script/event/js-URI payloads while keeping safe Markdown."""
+        from src.api.export import markdown_to_html
+
+        md = (
+            "# Report Heading\n\n"
+            "<script>alert('xss')</script>\n\n"
+            '<img src="x" onerror="alert(1)" alt="pic">\n\n'
+            "[Bad](javascript:alert(1)) and [Good](https://example.org)\n\n"
+            "```python\nprint('ok')\n```\n\n"
+            "| A | B |\n|---|---|\n| 1 | 2 |\n"
+        )
+        html = markdown_to_html(md)
+
+        assert "<script" not in html.lower()
+        assert "alert('xss')" not in html
+        assert "onerror" not in html.lower()
+        assert "javascript:" not in html.lower()
+        assert 'href="https://example.org"' in html
+        assert 'rel="noopener noreferrer"' in html
+        assert 'id="report-heading"' in html
+        assert 'class="language-python"' in html
+        assert "<table>" in html and "<td>1</td>" in html
+
     def test_export_pdf_returns_valid_pdf_bytes(self):
         """export_pdf returns bytes starting with %PDF- and handles Unicode & blockquotes."""
         from src.api.export import export_pdf

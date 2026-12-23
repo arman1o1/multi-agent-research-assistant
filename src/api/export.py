@@ -6,9 +6,19 @@ import logging
 import re
 
 import markdown
+import nh3
 from fpdf import FPDF
 
 logger = logging.getLogger(__name__)
+
+_SAFE_HTML_ATTRIBUTES: dict[str, set[str]] = {
+    tag: set(attrs) for tag, attrs in nh3.ALLOWED_ATTRIBUTES.items()
+}
+_SAFE_HTML_ATTRIBUTES["code"] = _SAFE_HTML_ATTRIBUTES.get("code", set()) | {"class"}
+for _heading_tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
+    _SAFE_HTML_ATTRIBUTES[_heading_tag] = _SAFE_HTML_ATTRIBUTES.get(_heading_tag, set()) | {"id"}
+
+_SAFE_URL_SCHEMES: set[str] = {"http", "https", "mailto"}
 
 
 # --- Markdown → HTML (for preview) ---
@@ -41,10 +51,16 @@ th { background: #6366f1; color: white; font-weight: 600; }
 
 
 def markdown_to_html(md_content: str) -> str:
-    """Convert Markdown to styled HTML."""
-    html_body = markdown.markdown(
+    """Convert Markdown to sanitized, styled HTML."""
+    raw_html_body = markdown.markdown(
         md_content,
         extensions=["tables", "fenced_code", "toc", "nl2br"],
+    )
+    html_body = nh3.clean(
+        raw_html_body,
+        attributes=_SAFE_HTML_ATTRIBUTES,
+        url_schemes=_SAFE_URL_SCHEMES,
+        link_rel="noopener noreferrer",
     )
 
     footer_style = (
