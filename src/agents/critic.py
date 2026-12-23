@@ -1,19 +1,24 @@
-"""Critic Agent — reviews research findings and decides if more research is needed."""
+"""Critic Agent – reviews research findings and decides if more research is needed."""
 
 from __future__ import annotations
 
-from google.adk.agents import LlmAgent
+from typing import TYPE_CHECKING, Any
 
 from src.config import get_settings
 from src.tools.state_tools import escalate_research
 
-CRITIC_INSTRUCTION = """You are the **Critic Agent** in a multi-agent research system. Your job is to \
-evaluate the quality and completeness of the research findings.
+if TYPE_CHECKING:
+    from google.adk.agents import LlmAgent
+else:
+    LlmAgent = Any
+
+CRITIC_INSTRUCTION = """You are the **Critic Agent** in a multi-agent research system. \
+Your job is to evaluate the quality and completeness of the research findings.
 
 ## Context
 - Research plan: {research_plan}
 - Current findings: {raw_findings}
-- Saved findings data: {findings_list}
+- Saved findings data: {findings_list?}
 
 ## Your Task
 Critically evaluate the research findings against the research plan:
@@ -28,7 +33,8 @@ Critically evaluate the research findings against the research plan:
 After your review, you MUST make one of two decisions:
 
 ### If findings are SUFFICIENT:
-- Call the `escalate_research` tool with a reason explaining why the research is comprehensive enough.
+- Call the `escalate_research` tool with a reason explaining why the research is comprehensive
+  enough.
 - This ends the research loop and moves to fact-checking.
 
 ### If findings are INSUFFICIENT:
@@ -40,19 +46,23 @@ After your review, you MUST make one of two decisions:
 - The Researcher will use your critique in the next iteration.
 
 ## Guidelines
-- Be constructive and specific — vague critiques waste research cycles.
+- Be constructive and specific – vague critiques waste research cycles.
 - Consider that there is a maximum of {max_iterations} research iterations.
 - If this is the final iteration, call `escalate_research` even if there are minor gaps.
-- Don't be overly perfectionist — good enough is good enough.
-- Inline citations or links in your text output must use numbered brackets linked to their URL, in the format `[[1]](URL)`, `[[2]](URL)`, etc., matching a list of numbered sources at the end of your feedback. Do NOT write out full source titles inline.
+- Don't be overly perfectionist – good enough is good enough.
+- Inline citations or links in your text output must use numbered brackets linked to their URL,
+  in the format `[[1]](URL)`, `[[2]](URL)`, etc., matching a list of numbered sources at the end
+  of your feedback. Do NOT write out full source titles inline.
 """
 
 
 def create_critic_agent() -> LlmAgent:
     """Create and return the Critic agent."""
+    from google.adk.agents import LlmAgent as AdkLlmAgent
+
     settings = get_settings()
 
-    return LlmAgent(
+    return AdkLlmAgent(
         name="critic",
         model=settings.critic_model,
         instruction=CRITIC_INSTRUCTION.replace(

@@ -4,11 +4,28 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from google.adk.tools import ToolContext
+if TYPE_CHECKING:
+    from google.adk.tools import ToolContext
+else:
+    ToolContext = Any
 
 logger = logging.getLogger(__name__)
+
+
+def _load_findings_list(raw: Any) -> list[dict[str, Any]]:
+    """Safely parse the JSON-encoded findings list from session state."""
+    if isinstance(raw, list):
+        return raw
+    if not isinstance(raw, str) or not raw.strip():
+        return []
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, list) else []
+    except json.JSONDecodeError:
+        logger.warning("Malformed findings_list in session state; resetting to empty list.")
+        return []
 
 
 def save_finding(
@@ -28,9 +45,7 @@ def save_finding(
     Returns:
         Confirmation message with the number of findings saved so far.
     """
-    findings: list[dict[str, Any]] = json.loads(
-        tool_context.state.get("findings_list", "[]")
-    )
+    findings = _load_findings_list(tool_context.state.get("findings_list", "[]"))
 
     findings.append(
         {
@@ -53,8 +68,7 @@ def get_findings(tool_context: ToolContext) -> str:
     Returns:
         JSON string of all findings, or a message if none exist.
     """
-    findings_json = tool_context.state.get("findings_list", "[]")
-    findings = json.loads(findings_json)
+    findings = _load_findings_list(tool_context.state.get("findings_list", "[]"))
 
     if not findings:
         return "No findings saved yet."
@@ -77,5 +91,5 @@ def escalate_research(reason: str, tool_context: ToolContext) -> str:
     """
     tool_context.state["escalation_reason"] = reason
     tool_context.actions.escalate = True
-    logger.info(f"Research loop escalated: {reason}")
+    logger.info("Research loop escalated: %s", reason)
     return f"Research loop ended. Reason: {reason}"

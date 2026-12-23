@@ -8,6 +8,7 @@ Usage:
     python -m src.eval.benchmark --complexity hard     # filter by complexity
     python -m src.eval.benchmark --indices 0 3 7       # run specific indices
     python -m src.eval.benchmark --output results.csv  # custom output path
+    python -m src.eval.benchmark --demo --indices 0    # offline demo smoke run
 """
 
 from __future__ import annotations
@@ -20,10 +21,10 @@ import logging
 import sys
 import time
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Sequence
 
 from src.api.runner import run_research
-from src.eval.evaluator import EvaluationResult, ReportEvaluator
+from src.eval.evaluator import EvaluationResult, OfflineDemoEvaluator, ReportEvaluator
 
 logger = logging.getLogger(__name__)
 
@@ -35,12 +36,13 @@ DEFAULT_OUTPUT = Path("benchmark_results.csv")
 # Data helpers
 # ---------------------------------------------------------------------------
 
+
 def load_topics(
     path: Path = TOPICS_FILE,
     *,
     complexity: str | None = None,
     indices: Sequence[int] | None = None,
-) -> list[dict]:
+) -> list[dict[str, Any]]:
     """Load and optionally filter topics from the JSON file.
 
     Args:
@@ -48,20 +50,21 @@ def load_topics(
         complexity: If provided, keep only topics matching this level
             (``easy``, ``medium``, or ``hard``).
         indices: If provided, keep only topics at these 0-based positions
-            (applied *after* the complexity filter).
+            (applied *after* the complexity filter; negative/out-of-range
+            indices are ignored).
 
     Returns:
         List of topic dicts with ``topic``, ``complexity``, and ``domain``
         keys.
     """
     with open(path, encoding="utf-8") as f:
-        topics: list[dict] = json.load(f)
+        topics: list[dict[str, Any]] = json.load(f)
 
     if complexity:
         topics = [t for t in topics if t["complexity"] == complexity]
 
-    if indices:
-        topics = [topics[i] for i in indices if i < len(topics)]
+    if indices is not None:
+        topics = [topics[i] for i in indices if 0 <= i < len(topics)]
 
     return topics
 
@@ -70,23 +73,22 @@ def load_topics(
 # Single run
 # ---------------------------------------------------------------------------
 
-async def _run_single(
-    topic_entry: dict,
-    evaluator: ReportEvaluator,
-) -> tuple[EvaluationResult, float]:
-    """Run the pipeline + evaluation for a single topic.
 
-    Returns:
-        ``(EvaluationResult, latency_seconds)``
-    """
+async def _run_single(
+    topic_entry: dict[str, Any],
+    evaluator: ReportEvaluator | OfflineDemoEvaluator,
+    *,
+    demo: bool = False,
+) -> tuple[EvaluationResult, float]:
+    """Run the pipeline + evaluation for a single topic."""
     topic_str: str = topic_entry["topic"]
-    logger.info("▶ Running topic: %s", topic_str)
+    logger.info("Running topic: %s", topic_str)
 
     t0 = time.perf_counter()
-    report = await run_research(topic_str)
+    report = await run_research(topic_str, demo=demo)
     latency = time.perf_counter() - t0
 
-    logger.info("  Pipeline finished in %.1fs, evaluating…", latency)
+    logger.info("Pipeline finished in %.1fs, evaluating...", latency)
     result = await evaluator.evaluate(topic_str, report)
     return result, latency
 
@@ -95,34 +97,27 @@ async def _run_single(
 # Batch runner
 # ---------------------------------------------------------------------------
 
+
 async def run_benchmark(
-    topics: list[dict],
+    topics: list[dict[str, Any]],
     *,
     output_path: Path = DEFAULT_OUTPUT,
+    demo: bool = False,
 ) -> list[tuple[EvaluationResult, float]]:
-    """Run the full benchmark: pipeline → evaluate → report.
-
-    Args:
-        topics: List of topic dicts to benchmark.
-        output_path: Where to write the CSV results.
-
-    Returns:
-        List of ``(EvaluationResult, latency_seconds)`` tuples.
-    """
-    evaluator = ReportEvaluator()
+    """Run the full benchmark: pipeline -> evaluate -> report."""
+    evaluator: ReportEvaluator | OfflineDemoEvaluator = (
+        OfflineDemoEvaluator() if demo else ReportEvaluator()
+    )
     results: list[tuple[EvaluationResult, float]] = []
 
     for entry in topics:
         try:
-            result, latency = await _run_single(entry, evaluator)
+            result, latency = await _run_single(entry, evaluator, demo=demo)
             results.append((result, latency))
         except Exception:
-            logger.exception("✗ Failed on topic: %s", entry["topic"])
+            logger.exception("Failed on topic: %s", entry["topic"])
 
-    # --- Print summary table ------------------------------------------------
     _print_summary(results)
-
-    # --- Save CSV -----------------------------------------------------------
     _save_csv(results, output_path)
     logger.info("Results saved to %s", output_path)
 
@@ -146,10 +141,10 @@ _HEADER = (
 )
 
 
-_TOPICS_CACHE: dict[str, dict] = {}
+_TOPICS_CACHE: dict[str, dict[str, Any]] = {}
 
 
-def _get_topic_entry(topic: str) -> dict:
+def _get_topic_entry(topic: str) -> dict[str, Any]:
     global _TOPICS_CACHE
     if not _TOPICS_CACHE:
         try:
@@ -164,7 +159,7 @@ def _get_topic_entry(topic: str) -> dict:
 def _fmt_row(
     result: EvaluationResult,
     latency: float,
-    topic_entry: dict | None = None,
+    topic_entry: dict[str, Any] | None = None,
 ) -> tuple[str, ...]:
     entry = topic_entry or _get_topic_entry(result.topic)
     return (
@@ -204,7 +199,6 @@ def _print_summary(results: list[tuple[EvaluationResult, float]]) -> None:
     for row in rows:
         print(sep.join(c.ljust(w) for c, w in zip(row, col_widths)))
 
-    # Averages
     if len(results) > 1:
         avg_scores = [
             sum(r.factual_accuracy.score for r, _ in results) / len(results),
@@ -247,6 +241,7 @@ def _save_csv(
 # CLI entry-point
 # ---------------------------------------------------------------------------
 
+
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Run the Multi-Agent Research Assistant benchmark.",
@@ -271,7 +266,13 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=f"Output CSV path (default: {DEFAULT_OUTPUT}).",
     )
     parser.add_argument(
-        "-v", "--verbose",
+        "--demo",
+        action="store_true",
+        help="Run in deterministic offline demo mode without API keys.",
+    )
+    parser.add_argument(
+        "-v",
+        "--verbose",
         action="store_true",
         help="Enable debug logging.",
     )
@@ -284,8 +285,8 @@ async def _async_main(args: argparse.Namespace) -> None:
         print("No topics matched the given filters.", file=sys.stderr)
         sys.exit(1)
 
-    print(f"Running benchmark on {len(topics)} topic(s)…\n")
-    await run_benchmark(topics, output_path=args.output)
+    print(f"Running benchmark on {len(topics)} topic(s)...")
+    await run_benchmark(topics, output_path=args.output, demo=args.demo)
 
 
 def main(argv: list[str] | None = None) -> None:

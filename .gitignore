@@ -8,6 +8,10 @@ dist/
 build/
 .eggs/
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
 
 # Virtual environments
 .venv/
@@ -17,6 +21,7 @@ env/
 # Environment files with secrets
 .env
 .env.*
+!.env.example
 
 # IDEs
 .vscode/
@@ -35,6 +40,11 @@ Thumbs.db
 
 # Database and reports
 *.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
 data/*.db
 data/reports/
 outputs/
